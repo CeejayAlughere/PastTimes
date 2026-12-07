@@ -56,6 +56,3 @@ PHP 8.2+, MySQL or MariaDB, HTML, CSS, JavaScript, and Composer for the Google A
 
 4. Open [customer login](http://localhost/PastTimes/user_login.php) and select **Continue with Google**. To link an existing account, sign in with its PastTimes password, open **Update Profile**, and select **Link Google account**.
 
-## Team
-
-Built by **Bongani Shikwambana** and **Ceejay Alughere** for the WEDE6021 web development module.
