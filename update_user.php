@@ -1,50 +1,69 @@
 <?php
 
-include 'components/connect.php';
+require 'components/connect.php';
+require_once 'components/user_auth.php';
+require_once 'components/google_auth.php';
 
 session_start();
+$user_id = $_SESSION['user_id'] ?? '';
 
-if(isset($_SESSION['user_id'])){
-   $user_id = $_SESSION['user_id'];
-}else{
-   $user_id = '';
-};
+$profileQuery = $conn->prepare('SELECT name, email, password, google_subject FROM users WHERE id = ?');
+$profileQuery->execute([$user_id]);
+$profile = $profileQuery->fetch(PDO::FETCH_ASSOC);
+if (!$profile) {
+   unset($_SESSION['user_id'], $_SESSION['google_flow']);
+   header('Location: user_login.php');
+   exit;
+}
 
-if(isset($_POST['submit'])){
+if (isset($_SESSION['google_message'])) {
+   $message[] = $_SESSION['google_message'];
+   unset($_SESSION['google_message']);
+}
 
-   $name = $_POST['name'];
-   $name = filter_var($name, FILTER_SANITIZE_STRING);
-   $email = $_POST['email'];
-   $email = filter_var($email, FILTER_SANITIZE_STRING);
+$hasPassword = $profile['password'] !== null;
+$googleEnabled = googleConfig() !== null;
+if (isset($_POST['submit'])) {
+   $name = trim(userInput('name'));
+   $email = trim(userInput('email'));
+   $oldPassword = userInput('old_pass');
+   $newPassword = userInput('new_pass');
+   $confirmPassword = userInput('cpass');
+   $changingPassword = $oldPassword !== '' || $newPassword !== '' || $confirmPassword !== '';
 
-   $update_profile = $conn->prepare("UPDATE `users` SET name = ?, email = ? WHERE id = ?");
-   $update_profile->execute([$name, $email, $user_id]);
+   if (!validUserFormToken($_POST['csrf'] ?? null)) {
+      $message[] = 'Refresh the profile page and try again.';
+   } elseif (!userNameIsValid($name) || !userEmailIsValid($email)) {
+      $message[] = 'Enter a valid name and email address.';
+   } elseif ($changingPassword && (!$hasPassword || !userPasswordMatches($oldPassword, $profile['password']))) {
+      $message[] = 'Enter your current PastTimes password to change it.';
+   } elseif ($changingPassword && (!userNewPasswordIsValid($newPassword) || $newPassword !== $confirmPassword)) {
+      $message[] = 'Enter a valid new password and make sure both entries match.';
+   } else {
+      try {
+         if ($changingPassword) {
+            $update = $conn->prepare('UPDATE users SET name = ?, email = ?, password = ? WHERE id = ? AND BINARY password = ?');
+            $update->execute([$name, $email, password_hash($newPassword, PASSWORD_DEFAULT), $user_id, $profile['password']]);
+            if ($update->rowCount() !== 1) {
+               $message[] = 'Your password changed in another request. Refresh the page and try again.';
+            }
+         } else {
+            $update = $conn->prepare('UPDATE users SET name = ?, email = ? WHERE id = ?');
+            $update->execute([$name, $email, $user_id]);
+         }
 
-   $empty_pass = 'da39a3ee5e6b4b0d3255bfef95601890afd80709';
-   $prev_pass = $_POST['prev_pass'];
-   $old_pass = sha1($_POST['old_pass']);
-   $old_pass = filter_var($old_pass, FILTER_SANITIZE_STRING);
-   $new_pass = sha1($_POST['new_pass']);
-   $new_pass = filter_var($new_pass, FILTER_SANITIZE_STRING);
-   $cpass = sha1($_POST['cpass']);
-   $cpass = filter_var($cpass, FILTER_SANITIZE_STRING);
-
-   if($old_pass == $empty_pass){
-      $message[] = 'please enter old password!';
-   }elseif($old_pass != $prev_pass){
-      $message[] = 'old password not matched!';
-   }elseif($new_pass != $cpass){
-      $message[] = 'confirm password not matched!';
-   }else{
-      if($new_pass != $empty_pass){
-         $update_admin_pass = $conn->prepare("UPDATE `users` SET password = ? WHERE id = ?");
-         $update_admin_pass->execute([$cpass, $user_id]);
-         $message[] = 'password updated successfully!';
-      }else{
-         $message[] = 'please enter a new password!';
+         if (empty($message)) {
+            $message[] = $changingPassword ? 'Profile and password updated.' : 'Profile updated.';
+         }
+      } catch (PDOException $error) {
+         if (!duplicateUserField($error)) {
+            throw $error;
+         }
+         $message[] = 'This email is already used by another account.';
       }
+      $profileQuery->execute([$user_id]);
+      $profile = $profileQuery->fetch(PDO::FETCH_ASSOC) ?: $profile;
    }
-   
 }
 
 ?>
@@ -72,14 +91,28 @@ if(isset($_POST['submit'])){
 
    <form action="" method="post">
       <h3>Update User Details</h3>
-      <input type="hidden" name="prev_pass" value="<?= $fetch_profile["password"]; ?>">
-      <input type="text" name="name" required placeholder="enter your username" maxlength="20"  class="box" value="<?= $fetch_profile["name"]; ?>">
-      <input type="email" name="email" required placeholder="enter your email" maxlength="50"  class="box" oninput="this.value = this.value.replace(/\s/g, '')" value="<?= $fetch_profile["email"]; ?>">
+      <input type="hidden" name="csrf" value="<?= userHtml(userFormToken()); ?>">
+      <input type="text" name="name" required placeholder="enter your username" maxlength="20"  class="box" value="<?= userHtml($profile['name']); ?>">
+      <input type="email" name="email" required placeholder="enter your email" maxlength="254"  class="box" oninput="this.value = this.value.replace(/\s/g, '')" value="<?= userHtml($profile['email']); ?>">
+      <?php if ($hasPassword): ?>
       <input type="password" name="old_pass" placeholder="enter your old password" maxlength="20"  class="box" oninput="this.value = this.value.replace(/\s/g, '')">
       <input type="password" name="new_pass" placeholder="enter your new password" maxlength="20"  class="box" oninput="this.value = this.value.replace(/\s/g, '')">
       <input type="password" name="cpass" placeholder="confirm your new password" maxlength="20"  class="box" oninput="this.value = this.value.replace(/\s/g, '')">
+      <?php endif; ?>
       <input type="submit" value="update now" class="btn" name="submit">
+      <?php if ($profile['google_subject'] !== null): ?>
+      <p>Google account linked</p>
+      <?php elseif ($googleEnabled): ?>
+      <button type="submit" class="option-btn" form="google-link">Link Google account</button>
+      <?php endif; ?>
    </form>
+
+   <?php if ($googleEnabled && $profile['google_subject'] === null): ?>
+   <form id="google-link" action="google_start.php" method="post" hidden>
+      <input type="hidden" name="csrf" value="<?= userHtml(userFormToken()); ?>">
+      <input type="hidden" name="mode" value="link">
+   </form>
+   <?php endif; ?>
 
 </section>
 

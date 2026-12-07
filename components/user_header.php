@@ -1,4 +1,5 @@
 <?php
+   $user_id = $user_id ?? ($_SESSION['user_id'] ?? 0);
    if(isset($message)){
       foreach($message as $message){
          echo '
@@ -49,7 +50,7 @@
             if($select_profile->rowCount() > 0){
             $fetch_profile = $select_profile->fetch(PDO::FETCH_ASSOC);
          ?>
-         <p><?= $fetch_profile["name"]; ?></p>
+         <p><?= htmlspecialchars($fetch_profile["name"], ENT_QUOTES | ENT_SUBSTITUTE, "UTF-8"); ?></p>
          <a href="update_user.php" class="btn">Update Profile</a>
          <div class="flex-btn">
             <a href="user_register.php" class="option-btn">Register</a>

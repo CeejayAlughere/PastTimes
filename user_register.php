@@ -1,42 +1,34 @@
 <?php
 
-include 'components/connect.php';
+require 'components/connect.php';
+require_once 'components/user_auth.php';
 
 session_start();
+$user_id = $_SESSION['user_id'] ?? '';
 
-if(isset($_SESSION['user_id'])){
-   $user_id = $_SESSION['user_id'];
-}else{
-   $user_id = '';
-};
+if (isset($_POST['submit'])) {
+   $name = trim(userInput('name'));
+   $email = trim(userInput('email'));
+   $password = userInput('pass');
 
-if(isset($_POST['submit'])){
-
-   $name = $_POST['name'];
-   $name = filter_var($name, FILTER_SANITIZE_STRING);
-   $email = $_POST['email'];
-   $email = filter_var($email, FILTER_SANITIZE_STRING);
-   $pass = sha1($_POST['pass']);
-   $pass = filter_var($pass, FILTER_SANITIZE_STRING);
-   $cpass = sha1($_POST['cpass']);
-   $cpass = filter_var($cpass, FILTER_SANITIZE_STRING);
-
-   $select_user = $conn->prepare("SELECT * FROM `users` WHERE email = ?");
-   $select_user->execute([$email,]);
-   $row = $select_user->fetch(PDO::FETCH_ASSOC);
-
-   if($select_user->rowCount() > 0){
-      $message[] = 'This email already exists!';
-   }else{
-      if($pass != $cpass){
-         $message[] = 'Confirm password not matched!';
-      }else{
-         $insert_user = $conn->prepare("INSERT INTO `users`(name, email, password) VALUES(?,?,?)");
-         $insert_user->execute([$name, $email, $cpass]);
-         $message[] = 'Registered successfully, login now please!';
+   if (!userNameIsValid($name) || !userEmailIsValid($email)) {
+      $message[] = 'Enter a valid name and email address.';
+   } elseif (!userNewPasswordIsValid($password)) {
+      $message[] = 'Enter a valid password of up to 20 characters.';
+   } elseif ($password !== userInput('cpass')) {
+      $message[] = 'Confirm password not matched!';
+   } else {
+      try {
+         $insert_user = $conn->prepare('INSERT INTO users (name, email, password) VALUES (?, ?, ?)');
+         $insert_user->execute([$name, $email, password_hash($password, PASSWORD_DEFAULT)]);
+         $message[] = 'Registered successfully. You can now log in.';
+      } catch (PDOException $error) {
+         if (!duplicateUserField($error)) {
+            throw $error;
+         }
+         $message[] = 'This email already exists!';
       }
    }
-
 }
 
 ?>
@@ -65,7 +57,7 @@ if(isset($_POST['submit'])){
    <form action="" method="post">
       <h3>Register Form</h3>
       <input type="text" name="name" required placeholder="Enter your name" maxlength="20"  class="box">
-      <input type="email" name="email" required placeholder="Enter your email" maxlength="50"  class="box" oninput="this.value = this.value.replace(/\s/g, '')">
+      <input type="email" name="email" required placeholder="Enter your email" maxlength="254"  class="box" oninput="this.value = this.value.replace(/\s/g, '')">
       <input type="password" name="pass" required placeholder="Enter your password" maxlength="20"  class="box" oninput="this.value = this.value.replace(/\s/g, '')">
       <input type="password" name="cpass" required placeholder="Confirm your password" maxlength="20"  class="box" oninput="this.value = this.value.replace(/\s/g, '')">
       <input type="submit" value="register" class="btn" name="submit">

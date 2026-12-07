@@ -1,33 +1,33 @@
 <?php
 
-include 'components/connect.php';
+require 'components/connect.php';
+require_once 'components/user_auth.php';
+require_once 'components/google_auth.php';
 
 session_start();
+$user_id = $_SESSION['user_id'] ?? '';
+$googleEnabled = !$user_id && googleConfig() !== null;
 
-if(isset($_SESSION['user_id'])){
-   $user_id = $_SESSION['user_id'];
-}else{
-   $user_id = '';
-};
+if (isset($_SESSION['google_message'])) {
+   $message[] = $_SESSION['google_message'];
+   unset($_SESSION['google_message']);
+}
 
-if(isset($_POST['submit'])){
-
-   $email = $_POST['email'];
-   $email = filter_var($email, FILTER_SANITIZE_STRING);
-   $pass = sha1($_POST['pass']);
-   $pass = filter_var($pass, FILTER_SANITIZE_STRING);
-
-   $select_user = $conn->prepare("SELECT * FROM `users` WHERE email = ? AND password = ?");
-   $select_user->execute([$email, $pass]);
+if (isset($_POST['submit']) && !validUserFormToken($_POST['csrf'] ?? null)) {
+   $message[] = 'Refresh the login page and try again.';
+} elseif (isset($_POST['submit'])) {
+   $email = trim(userInput('email'));
+   $select_user = $conn->prepare('SELECT id, password FROM users WHERE email = ?');
+   $select_user->execute([$email]);
    $row = $select_user->fetch(PDO::FETCH_ASSOC);
 
-   if($select_user->rowCount() > 0){
-      $_SESSION['user_id'] = $row['id'];
-      header('location:home.php');
-   }else{
-      $message[] = 'Incorrect username or password!';
+   if ($row && userPasswordMatches(userInput('pass'), $row['password'])) {
+      signInUser((int) $row['id']);
+      header('Location: home.php');
+      exit;
    }
 
+   $message[] = 'Incorrect email or password!';
 }
 
 ?>
@@ -55,12 +55,22 @@ if(isset($_POST['submit'])){
 
    <form action="" method="post">
       <h3>Login</h3>
-      <input type="email" name="email" required placeholder="Enter your email" maxlength="50"  class="box" oninput="this.value = this.value.replace(/\s/g, '')">
-      <input type="password" name="pass" required placeholder="Enter your password" maxlength="20"  class="box" oninput="this.value = this.value.replace(/\s/g, '')">
+      <input type="hidden" name="csrf" value="<?= userHtml(userFormToken()); ?>">
+      <input type="email" name="email" required placeholder="Enter your email" maxlength="254" class="box" oninput="this.value = this.value.replace(/\s/g, '')">
+      <input type="password" name="pass" required placeholder="Enter your password" maxlength="20" class="box" oninput="this.value = this.value.replace(/\s/g, '')">
       <input type="submit" value="Login" class="btn" name="submit">
+      <?php if ($googleEnabled): ?>
+      <button type="submit" class="option-btn" form="google-login">Continue with Google</button>
+      <?php endif; ?>
       <p>Don't have an account?</p>
       <a href="user_register.php" class="option-btn">Register Now</a>
    </form>
+
+   <?php if ($googleEnabled): ?>
+   <form id="google-login" action="google_start.php" method="post" hidden>
+      <input type="hidden" name="csrf" value="<?= userHtml(userFormToken()); ?>">
+   </form>
+   <?php endif; ?>
 
 </section>
 

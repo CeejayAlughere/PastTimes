@@ -58,8 +58,8 @@ if(isset($_GET['delete'])){
    ?>
    <div class="box">
       <p> User id : <span><?= $fetch_accounts['id']; ?></span> </p>
-      <p> Username : <span><?= $fetch_accounts['name']; ?></span> </p>
-      <p> Email : <span><?= $fetch_accounts['email']; ?></span> </p>
+      <p> Username : <span><?= htmlspecialchars($fetch_accounts['name'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?></span> </p>
+      <p> Email : <span><?= htmlspecialchars($fetch_accounts['email'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?></span> </p>
       <a href="users_accounts.php?delete=<?= $fetch_accounts['id']; ?>" onclick="return confirm('Delete this account? the user related information will also be deleted.')" class="delete-btn">Delete</a>
    </div>
    <?php

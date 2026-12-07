@@ -1,0 +1,12 @@
+{
+    "name": "ceejayalughere/pasttimes",
+    "require": {
+        "php": "^8.2",
+        "google/apiclient": "^2.18"
+    },
+    "config": {
+        "platform": {
+            "php": "8.2.4"
+        }
+    }
+}
